@@ -1,4 +1,12 @@
 ﻿# CHANGELOG
+## 2.2.1
+### 修复
++ **`link.xml` 补齐 IL2CPP 裁剪保留项 `UnityEngine.Events.UnityEventBase`**：`BindEventExtension` 通过反射调用 `UnityEventBase` 上 `protected` 的 `AddListener(object targetObj, MethodInfo method)` 完成 `[BindEvent]` 绑定；该重载没有任何静态调用点，Managed Stripping 会把它连同基类一起剥掉，导致 `GetMethod` 返回 null、`ual?.Invoke` 静默跳过——打包版所有 `[BindEvent]` 绑定零注册且无任何报错。新增 `UnityEngine.CoreModule` 程序集下的 `<type fullname="UnityEngine.Events.UnityEventBase" preserve="all" />`；只保留 `UnityEvent` 及其泛型派生类不会连带保留基类的 protected 成员。仅影响开启了代码裁剪的打包版，编辑器与未裁剪构建的行为不变。
+
+### 其它
++ 版本字面量同步：`package.json`、根 `README.md`（当前版本与 tag 示例）改为 2.2.1。
++ 本次未改动任何 API 或框架源码，无迁移步骤；随包 Skill 仍按 2.2.0 源码固化，其内部版本引用保持 2.2.0 不变。
+
 ## 2.2.0
 ### 新增
 + **`SimplifyBootstrap.BindHandler` 便捷绑定**：新增 6 个重载（无载荷 / 1–4 个信号载荷 / `object[]` 弱类型兜底），签名形如 `BindHandler<S, TService, ...>(callback, bool once = false, bool crossContext = false)`。信号派发时经完整注入链解析 `TService` 并直接调用回调，不创建 Command、不进命令链，故没有 `inSequence`；`once` / `crossContext` 语义与 `BindCommand` 一致。
