@@ -29,4 +29,14 @@
   <assembly fullname="netstandard" ignoreIfMissing="1">
     <type fullname="System.Collections.Generic.List`1" preserve="all" />
   </assembly>
+  <!-- ★ 必须保留 UnityEventBase 整个类型。
+       BindEventExtension 通过反射调用 UnityEventBase 上 protected 的
+       AddListener(object targetObj, MethodInfo method) 完成 [BindEvent] 绑定。
+       该重载只被反射引用、没有任何静态调用点，managed stripping 会把它连同
+       基类一起剥掉；此时 GetMethod 返回 null，ual?.Invoke 静默跳过，
+       打包版所有 [BindEvent] 绑定零注册且无任何报错。
+       只保留派生类 UnityEvent / UnityEvent`N 不会连带保留基类的 protected 成员。 -->
+  <assembly fullname="UnityEngine.CoreModule" ignoreIfMissing="1">
+    <type fullname="UnityEngine.Events.UnityEventBase" preserve="all" />
+  </assembly>
 </linker>
