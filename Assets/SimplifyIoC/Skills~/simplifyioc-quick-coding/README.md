@@ -1,9 +1,9 @@
 # simplifyioc-quick-coding 使用说明
 
 - **类型**：随 UPM 包 `com.aixuma.simplifyioc` 分发的**可选** WorkBuddy Skill（不是 Unity 包的一部分，不自动生效）
-- **适配框架**：SimplifyIoC **2.1.0**（UPM 包 `com.aixuma.simplifyioc`）
+- **适配框架**：SimplifyIoC **2.2.0**（UPM 包 `com.aixuma.simplifyioc`）
 - **文档日期**：2026-11-11
-- **依据**：`Assets/SimplifyIoC/Runtime/` 与 `Assets/SimplifyIoC/UI/` 源码、包内 `README.md`、`CHANGELOG.md` 的 `2.1.0` 段（文档与源码已对齐）
+- **依据**：`Assets/SimplifyIoC/Runtime/` 与 `Assets/SimplifyIoC/UI/` 源码、包内 `README.md`、`CHANGELOG.md` 的 `2.2.0` 段（文档与源码已对齐）
 
 ---
 
@@ -41,7 +41,7 @@ cp -R Assets/SimplifyIoC/Skills~/simplifyioc-quick-coding ~/.workbuddy/skills/
 1. **View 承接全部逻辑，不使用 Mediator。** 不生成 `Mediator`、不写 `BindView<V,M>()`、不覆写 `BindViews()`。
    依据：`MediationBinder.Trigger(Awake)` 在没有 Mediator 绑定时仍会执行 `InjectViewAndChildren`（`MediationBinder.cs`），完成容器注入与 `[ListensTo]` 挂载，所以 `[Inject]` / `[PostConstruct]` / `[ListensTo]` 在纯 View 下照常生效。**声明式特性不在此列**：`[Child]` / `[BindEvent]` / `[BindMethod]` / `[MainThread]` 只有 `SimplifyUI` 自动解析，普通 View 要显式解析或改用 `[SerializeField]`。
 2. **UI 界面一律以 `SimplifyUI` 为基类**（`SimplifyIoC.UI`）；只有非 UI 的场景表现层才直接继承 `View`（`SimplifyIoC.Mediations`）。
-3. **优先链式编程**：绑定写完整 fluent 链，钩子与简单成员用表达式体，UI 配置器 `SetXxx()` 返回 `this`，UI 内派发写 `Signal<T>().Dispatch(...)`。
+3. **优先链式编程**：绑定写完整 fluent 链，业务侧一律用 `BindValue` / `BindCommand` / `BindHandler` 便捷方法，UI 配置器 `SetXxx()` 返回 `this`，View / SimplifyUI 内用 `Show<T>().SetTitle(title)` 链式，没有 `Show<T>()` 的地方用 `uiSettings.CreateView<T>().SetTitle(title)`，UI 内派发写 `Signal<T>().Dispatch(...)`。
 
 ## 三、安装
 
@@ -71,22 +71,24 @@ cp -R Assets/SimplifyIoC/Skills~/simplifyioc-quick-coding ~/.workbuddy/skills/
 
 技能表未刷新时可指名调用：`simplifyioc-quick-coding`。
 
-一次说清这几项，产出会更准：**功能名、信号载荷类型、是不是 UI、要不要跨场景共享、代码落到哪个目录**。未指定目录时，Skill 会先询问或按项目惯例放到业务目录（如 `Assets/Examples/Scripts/Aixuma/`）。
+一次说清这几项，产出会更准：**功能名、信号载荷类型、是不是 UI、要不要跨场景共享、代码落到哪个目录、UI prefab 保存到哪个目录**。未指定时，Skill 会先询问代码目录（默认业务目录如 `Assets/Examples/Scripts/Aixuma/`）与 prefab 目录（默认与 `UISettings` 资产同目录）。
 
 ## 五、它会生成什么
 
 | 需求 | 产出 | 绑定位置 |
 | --- | --- | --- |
-| 应用 / 场景启动入口 | `XxxBootstrap`（内含私有嵌套类 `StartupCommand`） | `SetStartupCommand()` |
-| 一个交互或业务事件 | `XxxSignal` + `XxxCommand` | `BindCommands()` → `commandBinder.Bind<S>().To<C>()` |
-| 纯服务 / 数据单例 | 接口 + 实现 | `BindValues()` → `injectionBinder.Bind<I>().To<V>().ToSingleton()` |
+| 应用 / 场景启动入口 | `XxxBootstrap : SimplifyBootstrap`（内含私有嵌套类 `StartupCommand`） | 覆写 `Launch()` → `SetStartupCommand<StartupCommand>()` + `base.Launch()` |
+| 一个交互或业务事件 | `XxxSignal` + `XxxCommand` | `BindCommands()` → `BindCommand<S, C>()` |
+| 纯服务 / 数据单例 | 接口 + 实现 | `BindValues()` → `BindValue<I, V>()` |
 | UI 界面（面板 / 弹窗 / Toast） | `XxxUI : SimplifyUI` | 不绑定视图，只绑它用到的信号与服务 |
 | 非 UI 场景表现层 | `XxxView : View` | 同上 |
-| UI 基础设施 | `UISettings` 资产 + 一次 `InitRoots(screen, overlay, popup)`（三参） | `BindValues()` → `injectionBinder.Bind<UISettings>().ToValue(asset)` |
-| 跨场景共享实例 | 无需新增类型 | **链根**一处 `.ToSingleton().CrossContext()` |
-| 事件只需调用一个服务方法 | 无需 Command | `commandBinder.Bind<S>().ToHandler<TService>(...)`（与 `To<C>()` 互斥） |
+| UI 基础设施 | `UISettings` 资产 + 一次 `InitRoots(screen, overlay, popup)`（三参） | `BindValues()` → `BindValue(uiSettingsAsset)` |
+| 跨场景共享实例 | 无需新增类型 | **链根**一处 `BindValue<I, V>(true)` |
+| 事件只需调用一个服务方法 | 无需 Command | `BindCommands()` → `BindHandler<S, TService>(...)`（与 `BindCommand` 互斥） |
 
 工作流：**读参考 → 需求映射分层 → 套模板落地 → 按链式规范写 → 跑自检 → 给交付说明**。数据走注入绑定，事件走 Signal → Command，表现层逻辑全部留在 View / SimplifyUI。
+
+UI 一律落实到 prefab：层级与子对象在 prefab 中搭好，脚本只用 `[Child]` 引用，不在代码里 BuildUI 式生成子对象；prefab 保存位置先询问，默认与 `UISettings` 资产同目录。
 
 ## 六、模板与占位符
 
@@ -100,7 +102,7 @@ cp -R Assets/SimplifyIoC/Skills~/simplifyioc-quick-coding ~/.workbuddy/skills/
 
 | 占位符 | 含义 | 示例 |
 | --- | --- | --- |
-| `{{FEATURE}}` | 帕斯卡命名功能名 | `Score` → `ScoreSignal` / `ScoreCommand` / `ScoreUI` |
+| `{{FEATURE}}` | 功能名（遵循 Unity 默认规则或项目现有设置） | `Score` → `ScoreSignal` / `ScoreCommand` / `ScoreUI` |
 | `{{ROOT_NS}}` | 业务根命名空间，默认 `Aixuma` | `Aixuma.Signals` / `Aixuma.Commands` |
 | `{{PAYLOAD_TYPE}}` | Signal 载荷的 C# 类型 | `int`、`ScoreData`（同类型多值用值对象打包） |
 | `{{PAYLOAD_NAME}}` | Command 注入属性的名字 | `amount`、`score` |
@@ -124,7 +126,7 @@ python scripts/lint_mvcs.py Assets/Examples/Scripts/Aixuma/ScoreUI.cs
 | --- | --- | --- |
 | E002 | ERROR | AOT 禁用 `Expression.Compile` / `Reflection.Emit` |
 | E003 | ERROR | `[Inject]` 只能标属性 `{ get; set; }`，不能标字段 |
-| E004 | ERROR | 派生 `SimplifyBootstrap` 必须声明 `SetStartupCommand()` |
+| E004 | ERROR | 覆写已删除的无参 `SetStartupCommand()`；或声明了 `StartupCommand` 却未在 `Launch()` 中调用 `SetStartupCommand<T>()`（无启动命令的 Bootstrap 不报） |
 | E101 / E102 / E103 | ERROR | `\r\r\n` / CRLF / 孤立 CR —— 本仓库要求纯 LF |
 | W201 | WARN | 出现 `Mediator` / `BindView<` / `.Mediators` 命名空间 |
 | W202 | WARN | UI 类名却直接继承 `View`（应以 `SimplifyUI` 为基类） |
@@ -133,18 +135,19 @@ python scripts/lint_mvcs.py Assets/Examples/Scripts/Aixuma/ScoreUI.cs
 | W205 | WARN | 用了已移除的 `GetSignal<T>()`（UI 用 `Signal<T>()`，普通 View 用 `injectionBinder.GetInstance<T>()`） |
 | W206 | WARN | 启动命令单独建了 `XxxStartupCommand.cs`（应为 Bootstrap 内私有嵌套类） |
 | W207 | WARN | 普通 `View` / `Mediator` 上用了声明式特性却未显式解析（会静默失效） |
+| W208 | WARN | UI 脚本里用 `new GameObject` / `AddComponent` / `Instantiate` 拼装子对象（应来自 prefab，用 `[Child]` 引用） |
 | W301 | WARN | 有 `Retain()` 却无 `Release()` |
 | W302 | WARN | 覆写 `Restore()` 未调 `base.Restore()` |
 | W303 | WARN | 裸 `AddListener` 且未走订阅组 / 未退订 |
 | W304 | WARN | 覆写 `Start()` 未调 `base.Start()` |
 
-本 Skill **不做旧名 / 废弃 API 禁用检查**：文档已与 2.1.0 源码对齐，只记录现行 API；写错旧写法由 Unity 编译器报错把关。
+本 Skill **不做旧名 / 废弃 API 禁用检查**：文档已与 2.2.0 源码对齐，只记录现行 API；写错旧写法由 Unity 编译器报错把关。
 
 ## 八、生成后必做的手工事项
 
 1. 把 `XxxBootstrap` 挂到显示层级顶部的 GameObject；框架由 `Awake` 驱动 `Init()`，归属沿 Transform 自动解析。
 2. 用 `SimplifyUI` 时：绑定 `UISettings` 资产，并在启动路径上**调用一次** `InitRoots(screen, overlay, popup)`（三参，返回 `UISettings`；框架内无调用点）。
-3. 每个 UI 预置体登记到 `CustomPrefabCreator`（`DefaultPrefabCreator` 的 `_views` 列表），否则 `Show<T>()` 返回 null；`UIType.Toast` 的视图还要实现 `IToast`。
+3. 每个 UI prefab 登记到 `CustomPrefabCreator`（`DefaultPrefabCreator` 的 `_views` 列表），否则 `uiSettings.CreateView<T>()` 返回 null；`UIType.Toast` 的视图还要实现 `IToast`。子对象都在 prefab 里搭好，脚本不生成子对象。
 4. 只用于 UI 通知、没有绑定命令的信号，在 `BindSignals()` 里显式注册成单例。
 5. `.meta` 交给 Unity 自动生成，不要手写 GUID；改名 / 移动资产后校验 `*.unity` / `*.prefab` 的 `m_Script` GUID 链路。
 6. 文本文件保持**纯 LF** 行尾。
@@ -155,11 +158,11 @@ python scripts/lint_mvcs.py Assets/Examples/Scripts/Aixuma/ScoreUI.cs
 **Q：为什么没有生成 Mediator？**
 A：这是本 Skill 的默认约定（见第二节）。View / SimplifyUI 已能拿到注入与 `[ListensTo]`，逻辑全部留在视图内即可。注意 `[Child]` / `[BindEvent]` / `[BindMethod]` / `[MainThread]` **只有 `SimplifyUI` 自动解析**，普通 View 需显式跑解析链或改用 `[SerializeField]`。只有你明确要求时才例外。
 
-**Q：`Show<T>()` 返回 null / 界面不显示？**
+**Q：`Show<T>()` / `uiSettings.CreateView<T>()` 返回 null / 界面不显示？**
 A：先查 UI 预置体是否登记、 `UISettings` 是否绑定且 `InitRoots` 是否调用过；Toast 还要实现 `IToast`。
 
 **Q：`Signal<T>()` 取不到信号？**
-A：该信号未注册成单例。`commandBinder.Bind<S>()` / `BindCommand<S,C>()` 会自动注册；纯通知信号要显式 `BindSignals()`。注意 UI 里 `Signal<T>()` 是方法，`SimplifyIoC.Signals.Signal<T>` 是类型。
+A：该信号未注册成单例。`BindCommand<S,C>()` 会自动注册；纯通知信号要显式 `BindSignal<S>()`。注意 UI 里 `Signal<T>()` 是方法，`SimplifyIoC.Signals.Signal<T>` 是类型。
 
 **Q：lint 报 W201，要改吗？**
 A：若是你有意保留的既有 Mediator 代码，人工确认后可忽略；新写的代码应为 0 WARN。
@@ -168,13 +171,13 @@ A：若是你有意保留的既有 Mediator 代码，人工确认后可忽略；
 A：本 Skill 只检查现行有效性约束，旧名由编译器把关。请按 `references/api.md` 的现行 API 改写。
 
 **Q：启动命令为什么不单独建一个 `.cs` 文件？**
-A：这是本 Skill 的结构约定，写成 `Bootstrap` 内的 `private class StartupCommand : Command`。框架自身 `SimplifyBootstrap.cs:163` 的 `private class StartupSignal : Signal` 就是私有嵌套类并由容器反射实例化，路径一致。嵌套类保持编译器默认 public 无参构造即可，不要手写 private 构造；Unity 的「MonoBehaviour 派生类独占同名 `.cs`」只约束 Component，`Command` 不是 MonoBehaviour。
+A：这是本 Skill 的结构约定，写成 `SimplifyBootstrap` 派生类内的 `private class StartupCommand : Command`。框架自身 `SimplifyBootstrap.cs:163` 的 `private class StartupSignal : Signal` 就是私有嵌套类并由容器反射实例化，路径一致。嵌套类保持编译器默认 public 无参构造即可，不要手写 private 构造；Unity 的「MonoBehaviour 派生类独占同名 `.cs`」只约束 Component，`Command` 不是 MonoBehaviour。
 
 **Q：可以直接改框架源码吗？**
 A：不可以，除非你明确要求。发现框架缺陷时 Skill 只报告，业务代码只落在业务目录。
 
 **Q：框架升级到 3.x 后还能用吗？**
-A：需要重新核对 `references/api.md` 与 `references/pitfalls.md`。本包按 2.1.0 源码固化，版本跨度较大时不要直接套用。
+A：需要重新核对 `references/api.md` 与 `references/pitfalls.md`。本包按 2.2.0 源码固化，版本跨度较大时不要直接套用。
 
 ## 十、包内文件
 

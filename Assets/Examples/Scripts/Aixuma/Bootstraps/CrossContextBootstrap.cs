@@ -3,6 +3,9 @@ using Aixuma.Commands;
 using Aixuma.Mediators;
 using Aixuma.Signals;
 using Aixuma.Views;
+using SimplifyIoC.Commands;
+using UnityEngine;
+using UnityEngine.SceneManagement;
 
 namespace Aixuma.Bootstraps
 {
@@ -16,9 +19,10 @@ namespace Aixuma.Bootstraps
             DontDestroyOnLoad(gameObject);
         }
 
-        protected override void SetStartupCommand()
+        public override void Launch()
         {
             SetStartupCommand<CrossContextStartupCommand>();
+            base.Launch();
         }
 
         protected override void BindSignals()
@@ -30,6 +34,14 @@ namespace Aixuma.Bootstraps
         protected override void BindViews()
         {
             BindView<CameraView, CameraMediator>();
+        }
+        private class CrossContextStartupCommand : Command
+        {
+            public override void Execute()
+            {
+                Debug.Log("cross context startup command execute");
+                SceneManager.LoadScene(1);
+            }
         }
     }
 }

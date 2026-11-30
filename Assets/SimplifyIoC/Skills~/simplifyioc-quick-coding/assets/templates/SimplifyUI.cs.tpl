@@ -1,6 +1,8 @@
 // 模板：UI 界面（View 承接全部逻辑，不使用 Mediator）。
 // 替换 {{FEATURE}} / {{ROOT_NS}} / {{PAYLOAD_TYPE}}。
 // 预置体必须登记到 CustomPrefabCreator（DefaultPrefabCreator 的 _views 列表），否则 Show<T>() 返回 null。
+// 子对象在 prefab 中搭好并用 [Child] 引用；不要在代码里 BuildUI 式生成子对象（new GameObject / AddComponent / Instantiate）。
+// prefab 保存位置默认与 UISettings 资产同目录。
 using SimplifyIoC.Settings;
 using SimplifyIoC.UI;
 using SimplifyIoC.Utils;
@@ -41,8 +43,8 @@ namespace {{ROOT_NS}}.Views
 
         protected override void Init()
         {
-            // 一次性初始化。订阅信号时补 using SimplifyIoC.Signals;：
-            // subscriptions.Listen(Signal<SomeChangedSignal>(), OnChanged);
+            // 一次性初始化。静态订阅优先写 [ListensTo(typeof(SomeChangedSignal))]，框架自动挂载 / 退订。
+            // 运行期 / 条件订阅才补 using SimplifyIoC.Signals; 并写 subscriptions.Listen(...) / subscriptions.Track(...)。
         }
 
         protected override void OnShow()
@@ -54,9 +56,10 @@ namespace {{ROOT_NS}}.Views
         [BindEvent("onClick", nameof(confirm))]
         private void OnConfirm() => Signal<{{FEATURE}}Signal>().Dispatch(_data);
 
+        // [ListensTo(typeof(SomeChangedSignal))]
         // private void OnChanged({{PAYLOAD_TYPE}} value) => SetData(value).Refresh();
 
-        // 打开另一个界面：Show<OtherUI>().SetTitle("...").SetData(...);
+        // 打开另一个界面（View 内用 Show，不走 Signal 中转）：Show<OtherUI>().SetTitle("...").SetData(...);
         // 关闭自己：Hide();  业务侧别用 Hide(false)，那会跳过 onRecycle 回收。
         // 阻塞输入：Interactable(false); ... Interactable(true); 记得成对。
         // 覆写 Start() / OnEnable() 时必须调 base。

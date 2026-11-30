@@ -23,11 +23,6 @@ namespace Aixuma.Bootstraps
             BindValue(objects);
         }
 
-        protected override void SetStartupCommand()
-        {
-            SetStartupCommand<ExampleStartupCommand>();
-        }
-
         protected override void BindCommands()
         {
             BindCommand<CreateObjectSignal, CreateObjectCommand, AfterCreateCommand>();

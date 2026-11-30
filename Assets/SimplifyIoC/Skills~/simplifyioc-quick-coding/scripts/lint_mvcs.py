@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""SimplifyIoC 2.1.0 业务代码静态自检。
+"""SimplifyIoC 2.2.0 业务代码静态自检。
 
 用法:
     python lint_mvcs.py <文件或目录> [文件或目录 ...]
 
-扫描 .cs 文件，检查启动命令声明、注入点、默认架构约定（View 承接逻辑 /
-UI 用 SimplifyUI / 链式优先 / 启动命令内嵌）、行尾、AOT 禁用法、订阅与异步命令漏项。
+扫描 .cs 文件，检查启动命令在 Launch() 中指定、注入点、默认架构约定（View 承接逻辑 /
+UI 用 SimplifyUI / UI 子对象来自 prefab / 链式优先 / 启动命令内嵌）、行尾、AOT 禁用法、
+订阅与异步命令漏项。
 ERROR 数大于 0 时退出码为 1。
 只做文本层检查，不替代 Unity 编辑器里的编译与运行验证。
 """
@@ -92,9 +93,11 @@ def check(path: Path) -> list[tuple[str, str, int, str]]:
         if "{ get" not in head and "get;" not in head:
             add(ERROR, "E003", lineno(match.end()), "[Inject] 只能标属性 { get; set; }，不能标字段")
 
-    # 派生 SimplifyBootstrap 必须指定启动命令
-    if re.search(r":\s*SimplifyBootstrap\b", code) and "SetStartupCommand" not in code:
-        add(ERROR, "E004", 1, "派生 SimplifyBootstrap 必须实现 protected override void SetStartupCommand()")
+    # 2.2.0 起启动命令可选：旧无参钩子已删除；声明了 StartupCommand 才要求在 Launch() 中绑定
+    if re.search(r"override\s+void\s+SetStartupCommand\s*\(", code):
+        add(ERROR, "E004", 1, "无参 SetStartupCommand() 钩子已删除：改为覆写 Launch()，先 SetStartupCommand<T>() 再 base.Launch()")
+    elif re.search(r"\bclass\s+\w*StartupCommand\b", code) and not re.search(r"SetStartupCommand\s*<", code):
+        add(ERROR, "E004", 1, "声明了 StartupCommand 却未在 Launch() 中调用 SetStartupCommand<T>()")
 
     # 默认不使用 Mediator：逻辑应留在 View / SimplifyUI
     for match in re.finditer(r"\bMediator\b|\bBindView\s*<|namespace\s+[\w\.]+\.Mediators\b", code):
@@ -107,6 +110,12 @@ def check(path: Path) -> list[tuple[str, str, int, str]]:
     ):
         add(WARN, "W202", lineno(match.start()), "UI 界面应以 SimplifyUI 为基类，不要直接继承 View")
         break
+
+    # UI 子对象必须来自 prefab，不在代码里 BuildUI 式拼装
+    if re.search(r"class\s+\w+\s*:\s*SimplifyUI\b", code) and re.search(
+        r"\bnew\s+GameObject\s*\(|\bAddComponent\s*<|\bInstantiate\s*\(", code
+    ):
+        add(WARN, "W208", 1, "UI 子对象应来自 prefab 并用 [Child] 引用；不要在代码里 new GameObject / AddComponent / Instantiate 拼装")
 
     # BindCommand 的 key 必须是 Signal 类型
     for match in re.finditer(r"BindCommand\s*<\s*([A-Za-z_][\w\.]*)", code):
@@ -155,7 +164,7 @@ def check(path: Path) -> list[tuple[str, str, int, str]]:
     ):
         add(WARN, "W303", 1, "直接 AddListener 且未走订阅组/未 RemoveListener，确认不会泄漏")
 
-    # 覆写 Start 必须保留 base.Start()（内含 SetStartupCommand + Launch / Init + OnShow）
+    # 覆写 Start 必须保留 base.Start()（内含 Launch / SimplifyUI 的 Init + OnShow）
     if re.search(r"override\s+void\s+Start\s*\(", code) and "base.Start()" not in code:
         add(WARN, "W304", 1, "覆写 Start() 时保留 base.Start()，否则启动命令或 UI 初始化不会触发")
 

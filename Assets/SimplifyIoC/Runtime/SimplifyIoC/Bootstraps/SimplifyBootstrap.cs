@@ -1,3 +1,4 @@
+using System;
 using SimplifyIoC.Commands;
 using SimplifyIoC.Mediations;
 using SimplifyIoC.Signals;
@@ -14,13 +15,8 @@ namespace SimplifyIoC.Bootstraps
         /// </summary>
         protected virtual void Start()
         {
-            SetStartupCommand();
             Launch();
         }
-        /// <summary>
-        /// 手动调用SetStartupCommand<StartupCommand>();
-        /// </summary>
-        protected abstract void SetStartupCommand();
 
         protected void SetStartupCommand<T>() where T : Command
         {
@@ -91,6 +87,63 @@ namespace SimplifyIoC.Bootstraps
             binding = binding.To<F>();
             if (once) binding = binding.Once();
             if (inSequence) binding = binding.InSequence();
+        }
+
+        /// <summary>
+        /// 信号直达处理器的便捷绑定：S 派发时经完整注入链解析 TService 并调用 callback，
+        /// 不创建 Command、不进命令链。短路通路没有命令链，故不提供 inSequence 参数。
+        /// </summary>
+        /// <typeparam name="S">信号类型</typeparam>
+        /// <typeparam name="TService">要解析的服务类型</typeparam>
+        /// <param name="callback">无载荷处理器</param>
+        /// <param name="once">该处理是否只执行一次（与命令路径一致，执行一次后移除绑定）</param>
+        /// <param name="crossContext">是否跨域</param>
+        protected void BindHandler<S, TService>(Action<TService> callback, bool once = false, bool crossContext = false) where S : BaseSignal
+        {
+            if (crossContext) BindSignal<S>(true);
+            var binding = commandBinder.Bind<S>();
+            binding = binding.ToHandler(callback);
+            if (once) binding = binding.Once();
+        }
+        /// <summary>一个信号载荷的处理器绑定。</summary>
+        protected void BindHandler<S, TService, T1>(Action<TService, T1> callback, bool once = false, bool crossContext = false) where S : BaseSignal
+        {
+            if (crossContext) BindSignal<S>(true);
+            var binding = commandBinder.Bind<S>();
+            binding = binding.ToHandler(callback);
+            if (once) binding = binding.Once();
+        }
+        /// <summary>两个信号载荷的处理器绑定。</summary>
+        protected void BindHandler<S, TService, T1, T2>(Action<TService, T1, T2> callback, bool once = false, bool crossContext = false) where S : BaseSignal
+        {
+            if (crossContext) BindSignal<S>(true);
+            var binding = commandBinder.Bind<S>();
+            binding = binding.ToHandler(callback);
+            if (once) binding = binding.Once();
+        }
+        /// <summary>三个信号载荷的处理器绑定。</summary>
+        protected void BindHandler<S, TService, T1, T2, T3>(Action<TService, T1, T2, T3> callback, bool once = false, bool crossContext = false) where S : BaseSignal
+        {
+            if (crossContext) BindSignal<S>(true);
+            var binding = commandBinder.Bind<S>();
+            binding = binding.ToHandler(callback);
+            if (once) binding = binding.Once();
+        }
+        /// <summary>四个信号载荷的处理器绑定（Signal 支持的上限）。</summary>
+        protected void BindHandler<S, TService, T1, T2, T3, T4>(Action<TService, T1, T2, T3, T4> callback, bool once = false, bool crossContext = false) where S : BaseSignal
+        {
+            if (crossContext) BindSignal<S>(true);
+            var binding = commandBinder.Bind<S>();
+            binding = binding.ToHandler(callback);
+            if (once) binding = binding.Once();
+        }
+        /// <summary>弱类型兜底：载荷以 object[] 原样交给 callback，不做个数/类型校验。</summary>
+        protected void BindHandler<S, TService>(Action<TService, object[]> callback, bool once = false, bool crossContext = false) where S : BaseSignal
+        {
+            if (crossContext) BindSignal<S>(true);
+            var binding = commandBinder.Bind<S>();
+            binding = binding.ToHandler(callback);
+            if (once) binding = binding.Once();
         }
         /// <summary>
         /// View和Mediator绑定
