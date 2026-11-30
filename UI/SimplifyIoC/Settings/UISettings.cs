@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using SimplifyIoC.Bootstraps;
 using SimplifyIoC.UI;
 using UnityEngine;
@@ -20,6 +21,11 @@ namespace SimplifyIoC.Settings
     [CreateAssetMenu(fileName = "UISettings", menuName = "Aixuma/UISettings")]
     public class UISettings : ScriptableObject
     {
+        // 默认安全区边距：0 表示不强制；大于 0 时作为设备安全区对应边距的下限
+        [SerializeField] private int _defaultSafeTop = 0;
+        [SerializeField] private int _defaultSafeBottom = 0;
+        // canvasScale 的屏幕高度基准（canvasScale = Screen.height / _defaultHeight）；<= 0 时按 1920 处理
+        [SerializeField] private int _defaultHeight = 1920;
         public CustomPrefabCreator[] prefabCreators;
         private List<IPrefabCreator> _creators;
         private Transform _popupMask;
@@ -50,35 +56,48 @@ namespace SimplifyIoC.Settings
             _creators = new List<IPrefabCreator>();
             foreach (var creator in prefabCreators)
                 _creators.Add(creator);
+            SortCreators();
             //
             var safeArea = Screen.safeArea;
             var canvas = screen.GetComponentInParent<Canvas>();
             camera = canvas.worldCamera;
             canvasRectTrans = canvas.GetComponent<RectTransform>();
             var height = Screen.height;
-            safeAreaBottom = (int)safeArea.y;
-            safeAreaTop = (int)(height - safeArea.height - safeArea.y);
-            if(safeAreaTop < 50) safeAreaTop = 50;
-            if(safeAreaBottom < 50) safeAreaBottom = 50;
-            var ort = overlay.GetComponent<RectTransform>();
-            ort.offsetMax = new Vector2(0, -safeAreaTop);
-            ort.offsetMin = new Vector2(0, safeAreaBottom);
+            safeAreaBottom = Mathf.Max((int)safeArea.y, _defaultSafeBottom);
+            safeAreaTop = Mathf.Max((int)(height - safeArea.height - safeArea.y), _defaultSafeTop);
+            if (safeAreaTop > 0 || safeAreaBottom > 0)
+            {
+                var ort = overlay.GetComponent<RectTransform>();
+                var offsetMin = ort.offsetMin;
+                var offsetMax = ort.offsetMax;
+                if (safeAreaTop > 0) offsetMax.y = -safeAreaTop;
+                if (safeAreaBottom > 0) offsetMin.y = safeAreaBottom;
+                ort.offsetMin = offsetMin;
+                ort.offsetMax = offsetMax;
+            }
             canvasHeight = canvasRectTrans.sizeDelta.y;
-            canvasScale = height / 1920f;
+            var referenceHeight = _defaultHeight > 0 ? _defaultHeight : 1920;
+            canvasScale = height / (float)referenceHeight;
             return this;
         }
 
         public void AddCreator(IPrefabCreator creator)
         {
             _creators.Add(creator);
+            SortCreators();
         }
 
-        public void AddCreatorAt(CustomPrefabCreator creator, int index)
+        public void RemoveCreator(IPrefabCreator creator)
         {
-            if (index < _creators.Count)
-                _creators.Insert(index, creator);
-            else
-                _creators.Add(creator);
+            _creators.Remove(creator);
+        }
+
+        // 按 priority 升序排列（值越小越先被查询），null 直接剔除。
+        // 用 LINQ OrderBy 是因为它是稳定排序：同 priority 的 creator 保持原有先后顺序（List.Sort 不保证稳定）。
+        private void SortCreators()
+        {
+            _creators.RemoveAll(creator => creator == null);
+            _creators = _creators.OrderBy(creator => creator.priority).ToList();
         }
         //以中心对齐方式与Canvas进行对齐，进行坐标转换
         public Vector2 ScreenToAnchored(Vector2 screen)

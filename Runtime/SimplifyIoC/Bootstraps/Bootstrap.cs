@@ -145,7 +145,7 @@ namespace SimplifyIoC.Bootstraps
         /// 幂等仅指"重复 Init 无副作用"；<see cref="Dispose"/> 之后本方法会抛 <see cref="ObjectDisposedException"/>，
         /// 已释放的 Bootstrap 不可复活（见 <see cref="Dispose"/> 的契约说明）。
         /// </summary>
-        internal void Init()
+        private void Init()
         {
             //守卫必须排在幂等判据之前：_coreInstantiated 在 Dispose 之后仍为 true，
             //否则"Dispose 后再 Init"会静默返回，而不是抛 ObjectDisposedException。

@@ -6,6 +6,7 @@ namespace SimplifyIoC.Settings
 {
     public interface IPrefabCreator
     {
+        int priority { get; }
         bool GetUIPrefab(string name, out SimplifyUI prefab);
         void GetUIPrefab(string name, Action<SimplifyUI> callback);
         bool GetUIPrefab(Type type, out SimplifyUI prefab);

@@ -1,4 +1,19 @@
 ﻿# CHANGELOG
+## 2.2.0
+### 新增
++ **`SimplifyBootstrap.BindHandler` 便捷绑定**：新增 6 个重载（无载荷 / 1–4 个信号载荷 / `object[]` 弱类型兜底），签名形如 `BindHandler<S, TService, ...>(callback, bool once = false, bool crossContext = false)`。信号派发时经完整注入链解析 `TService` 并直接调用回调，不创建 Command、不进命令链，故没有 `inSequence`；`once` / `crossContext` 语义与 `BindCommand` 一致。
++ **随包 Skill 升级到 2.2.0**：订阅约定改为按场景分层——View / Mediator 的静态“信号→方法”用 `[ListensTo(typeof(S))]`（框架在 Awake 挂载、销毁时自动退订），运行期 / 条件订阅和 Command 内订阅才用 `subscriptions.Listen(...)` / `subscriptions.Track(signal.AddOnce(...))`；不新增 `[Subscribe]` 特性。`SKILL.md` / `README.md` / `references/{api,pitfalls}.md` / 两个视图模板与 `lint_mvcs.py` 的版本引用同步更新。
++ **`UISettings` 安全区与缩放基准可配置**：新增三个 `[SerializeField] private` 字段（在 Inspector 中配置）：`_defaultSafeTop` / `_defaultSafeBottom`（默认 0），作为设备安全区上下边距的下限，取代原先硬编码的 50；`InitRoots` 仅在上下边距大于 0 时写入 Overlay 的 `offsetMax.y` / `offsetMin.y`，且保留预置体原有的左右偏移（不再强制写 0）。`_defaultHeight`（默认 1920）作为 `canvasScale = Screen.height / _defaultHeight` 的基准，取代硬编码的 1920；配置值小于等于 0 时按 1920 处理。
+
+### 接口变更
++ **启动命令不再要求覆写 `SetStartupCommand()`**：删除 `SimplifyBootstrap.SetStartupCommand()` 抽象方法，`Start()` 不再自动调用它。需要启动命令时覆写 `Launch()`，先 `SetStartupCommand<StartupCommand>()`，再 `base.Launch()`；不指定启动命令时无需再补一个空覆写。
++ `Bootstrap.Init()` 由 `internal` 收为 `private`，仍由 `Awake` 自动驱动，下游可见性不变。
++ **`UISettings` Creator 管理接口调整**：删除 `AddCreatorAt(CustomPrefabCreator, int)`，新增 `RemoveCreator(IPrefabCreator)`；`prefabCreators` 与 `AddCreator` 加入的来源统一按 `IPrefabCreator.priority` 升序排列（值越小越先被查询、越先命中），同优先级保持原有顺序，null 直接剔除。
+
+### 其它
++ 版本字面量同步：`package.json`、根 `README.md`（含 tag 示例）与随包 Skill 全部改为 2.2.0。
++ 随包 Skill 增加 UI prefab 约定：每个 `SimplifyUI` 对应一个 prefab 并登记到 `CustomPrefabCreator`，子对象在 prefab 中搭好、脚本用 `[Child]` 引用，不用代码生成子对象（`lint_mvcs.py` 新增 W208 自检）；prefab 保存位置先询问用户，默认与 `UISettings` 资产同目录。同时修正 `lint_mvcs.py` 的 E004：启动命令在 2.2.0 已是可选，不再对没有启动命令的 `SimplifyBootstrap` 误报。
+
 ## 2.1.1
 ### 接口变更 
 + 增加``UISettings.GetActiveView<T>(out T view)``

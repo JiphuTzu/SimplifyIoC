@@ -1,6 +1,6 @@
-# SimplifyIoC 2.1.0 API 速查
+# SimplifyIoC 2.2.0 API 速查
 
-版本依据：`package.json` 2.1.0、包内 `README.md` 与 `CHANGELOG.md` 的 `2.1.0` 段（程序集拆分后的现行结构）；源码在 `Assets/SimplifyIoC/Runtime/` 与 `Assets/SimplifyIoC/UI/`，两者可相互参照。本文件只记录**现行 API**。
+版本依据：`package.json` 2.2.0、包内 `README.md` 与 `CHANGELOG.md` 的 `2.2.0` 段（程序集拆分后的现行结构）；源码在 `Assets/SimplifyIoC/Runtime/` 与 `Assets/SimplifyIoC/UI/`，两者可相互参照。本文件只记录**现行 API**。
 
 ## 1. 命名空间与类型归属
 
@@ -24,18 +24,18 @@
 
 业务命名空间按目录分层，示例工程用 `Aixuma.Bootstraps` / `.Commands` / `.Signals` / `.Views`。框架另提供 `Mediator` / `Mediator<TView>` / `IMediationBinder`，但**本工作流不使用**，除非用户明确要求，不生成也不绑定。
 
-## 2. Bootstrap 入口（2.1.0）
+## 2. Bootstrap 入口（2.2.0）
 
 `SimplifyBootstrap : Bootstrap` —— `Bootstraps/SimplifyBootstrap.cs:17`，`abstract` 基类。
 
 | 成员 | 签名 / 说明 |
 | --- | --- |
-| 启动命令（唯一必须实现） | `protected abstract void SetStartupCommand()`，体内调 `SetStartupCommand<T>()`（`T : Command`），内部为 `BindCommand<StartupSignal, T>(true)` |
+| 启动命令 | 覆写 `public override void Launch()`，体内先 `SetStartupCommand<T>()`（`T : Command`）再 `base.Launch()`；`SetStartupCommand<T>()` 内部为 `BindCommand<StartupSignal, T>(true)`。**不再覆写无参 `SetStartupCommand()`** |
 | 四组绑定钩子 | `protected virtual void BindCommands()` / `BindViews()` / `BindSignals()` / `BindValues()`，由 `sealed MapBindings()` 依次调用——**不要覆写 `MapBindings()`** |
-| 启动 | `protected virtual void Start()` → `SetStartupCommand()` + `Launch()`；覆写必须 `base.Start()` |
+| 启动 | `protected virtual void Start()` 只调 `Launch()`；覆写必须 `base.Start()`。启动命令通过覆写 `Launch()` 指定 |
 | 派发启动信号 | `public override void Launch()` → `injectionBinder.GetInstance<StartupSignal>().Dispatch()` |
 
-**启动命令写成派生 `Bootstrap` 内的私有嵌套类**：`private class StartupCommand : Command`，不单独建 `.cs` 文件。框架自身 `SimplifyBootstrap.cs:163` 的 `private class StartupSignal : Signal` 已由容器反射实例化，路径一致。嵌套类保持编译器默认 public 无参构造，不要显式写 private 构造（`ReflectionBinder.FindPreferredConstructor` 只扫 public 构造）。
+**启动命令写成派生 `SimplifyBootstrap` 内的私有嵌套类**：`private class StartupCommand : Command`，不单独建 `.cs` 文件。框架自身 `SimplifyBootstrap.cs:163` 的 `private class StartupSignal : Signal` 已由容器反射实例化，路径一致。嵌套类保持编译器默认 public 无参构造，不要显式写 private 构造（`ReflectionBinder.FindPreferredConstructor` 只扫 public 构造）。
 
 ### 便捷绑定方法（protected，等价简写）
 
@@ -44,6 +44,7 @@
 | `BindCommand<S, C>(bool once = false, bool crossContext = false)` | `S : BaseSignal`、`C : Command`。**第一个 bool 是 once，第二个才是 crossContext** |
 | `BindCommand<S, C, D>(bool once = false, bool crossContext = false, bool inSequence = false)` | 两个 Command；`inSequence` 控制串行（默认并行） |
 | `BindCommand<S, C, D, E>` / `BindCommand<S, C, D, E, F>` | 三 / 四个 Command，参数同上 |
+| `BindHandler<S, TService>(Action<TService> callback, bool once = false, bool crossContext = false)` | `S : BaseSignal`；信号直达服务方法（不创建 Command）。另有 1–4 个载荷重载与 `Action<TService, object[]>` 弱类型兜底；同一绑定上与 `BindCommand` 互斥 |
 | `BindSignal<S>(bool crossContext = false)` | `S : BaseSignal`；内部是 `BindValue<S>(crossContext)`，把信号注册成单例 |
 | `BindValue<V>(bool crossContext = false)` | `Bind<V>().ToSingleton()` |
 | `BindValue<I, V>(bool crossContext = false)` | `Bind<I>().To<V>().ToSingleton()` |
@@ -60,22 +61,32 @@
 
 ## 3. 链式绑定（默认写法）
 
-框架的 `Binding` / `InjectionBinding` / `CommandBinding` / `Pool` / `SemiBinding` 的修饰方法一律 `return this`，**优先写完整 fluent 链**，钩子用表达式体：
+框架的 `Binding` / `InjectionBinding` / `CommandBinding` / `Pool` / `SemiBinding` 的修饰方法一律 `return this`，**优先写完整 fluent 链**；业务侧一律用 `SimplifyBootstrap` 的便捷方法：
 
 ```csharp
-protected override void SetStartupCommand() => SetStartupCommand<StartupCommand>(); // 私有嵌套类
+public override void Launch()
+{
+    SetStartupCommand<StartupCommand>(); // 私有嵌套类；先绑定再派发
+    base.Launch();
+}
 
 protected override void BindCommands() =>
-    commandBinder.Bind<ScoreSignal>().To<AddScoreCommand>();
+    BindCommand<ScoreSignal, AddScoreCommand>(true);
 
 protected override void BindSignals() =>
-    injectionBinder.Bind<ScoreChangedSignal>().ToSingleton();
+    BindSignal<ScoreChangedSignal>();
 
-protected override void BindValues() =>
-    injectionBinder.Bind<IScoreService>().To<ScoreService>().ToSingleton();
+protected override void BindValues()
+{
+    BindValue<IScoreService, ScoreService>();
+    BindValue(uiSettingsAsset); // UISettings 资产
+    // BindValue<IScoreService, ScoreService>(true); // 跨场景共享：只在链根声明一次
+}
 ```
 
 ### 注入容器
+
+业务侧请用 `SimplifyBootstrap.BindValue...` 便捷方法（下表是等价展开形式）：
 
 | 链 | 语义 |
 | --- | --- |
@@ -83,7 +94,7 @@ protected override void BindValues() =>
 | `injectionBinder.Bind<I>().To<V>().ToSingleton()` | 单例 |
 | `injectionBinder.Bind<I>().ToValue(instance)` | 固定值 |
 | `injectionBinder.Bind<I>().To<V>().ToSingleton().ToName(Key.X)` | 命名绑定（名字是枚举原值） |
-| `injectionBinder.Bind<I>().To<V>().ToSingleton().CrossContext()` | 搬到共享根 binder |
+| `injectionBinder.Bind<I>().To<V>().ToSingleton().CrossContext()` | 搬到共享根 binder；业务侧写 `BindValue<I, V>(true)` |
 | `injectionBinder.Bind<I>().To<V>().ToSingleton().SupplyTo<T>()` | 声明供给关系 |
 
 `IInjectionBinding` 另有 `SetValue(object)`、`ToInject(bool)`、`Unsupply<T>()`、`isCrossContext`、`type`；读取口 `GetInstance<T>()` / `GetInstance<T>(name)` / `GetBinding<T>()` / `GetSupplier(...)`。
@@ -91,13 +102,12 @@ protected override void BindValues() =>
 ### 命令
 
 ```csharp
-commandBinder.Bind<SomeSignal>().To<ACommand>().Once();
-commandBinder.Bind<SomeSignal>().To<ACommand>().To<BCommand>().InSequence();
-commandBinder.Bind<SomeSignal, SomeCommand>();          // 成对快捷入口
-commandBinder.Bind<ScoreSignal>().ToHandler<IScoreService, int>((svc, n) => svc.Add(n));
+BindCommand<SomeSignal, ACommand>(true);
+BindCommand<SomeSignal, ACommand, BCommand>(inSequence: true);
+BindHandler<ScoreSignal, IScoreService, int>((svc, n) => svc.Add(n));
 ```
 
-`ICommandBinding`：`Once()` / `InParallel()` / `InSequence()` / `To<T>()` / `ToName(...)` / `ToHandler<TService[, T1..T4]>(...)` 均返回 `ICommandBinding`。`ToHandler` 是短路通路，与 `To<C>()` 互斥；服务经完整注入链解析，不创建 Command。
+`ICommandBinding`：`Once()` / `InParallel()` / `InSequence()` / `To<T>()` / `ToName(...)` / `ToHandler<TService[, T1..T4]>(...)` 均返回 `ICommandBinding`。业务侧用 `BindCommand` / `BindHandler` 便捷方法；`ToHandler` 是短路通路，与 `To<C>()` 互斥；服务经完整注入链解析，不创建 Command。
 
 **绑定的 key 只能是 Signal 类型**：派发由 `CommandBinder.ResolveBinding` 挂 `signal.AddListener(ReactTo)` 驱动，字符串/枚举 key 没有触发路径。
 
@@ -105,11 +115,11 @@ commandBinder.Bind<ScoreSignal>().ToHandler<IScoreService, int>((svc, n) => svc.
 
 ```csharp
 Signal<ScoreSignal>().Dispatch(10);                       // SimplifyUI.Signal<T>() 返回 T
-Show<ScorePopup>().SetTitle("结算").SetData(data);         // Show<T>() 返回 T；SetXxx() 返回 this
+Show<ScorePopup>().SetTitle("结算").SetData(data); // SimplifyUI 内用 Show<T>()；等价 uiSettings.CreateView<T>()；返回 T 可链
 uiSettings.InitRoots(screen, overlay, popup);             // 三参，返回 UISettings 可链
 ```
 
-`UISettings` 没有 `ReleaseView<T>()`；关闭界面用 `SimplifyUI.Hide()`，回收由 `onRecycle` / `disposeOnHide` 决定销毁还是回缓存。
+UI 生成不走 Signal 中转：`SimplifyUI` 派生类内用 `Show<T>()` 链式创建并配置（`Show<T>()` 就是 `uiSettings.CreateView<T>()` 的封装）；Bootstrap / Command 等没有 `Show<T>()` 的地方直接写 `uiSettings.CreateView<T>()`。`UISettings` 没有 `ReleaseView<T>()`；关闭界面用 `SimplifyUI.Hide()`，回收由 `onRecycle` / `disposeOnHide` 决定销毁还是回缓存。
 
 ## 4. Signal
 
@@ -120,6 +130,7 @@ uiSettings.InitRoots(screen, overlay, popup);             // 三参，返回 UIS
 - `SignalSubscriptionGroup`（`Signals/SignalSubscriptionGroup.cs`）：`View` / `Command` 各持一个 `protected subscriptions`。
   - `subscriptions.Listen(signal, cb)` —— 扩展方法，覆盖无参到四参全部 Signal 形态。
   - `subscriptions.Track(signal.AddOnce(cb))` —— AddOnce 用 Track；另有 `Untrack(handle)` / `Dispose()`。
+- **静态订阅优先 `[ListensTo(typeof(S))]`**（View / Mediator 在 Awake 挂载、销毁时自动退订）；运行期 / 条件订阅、Command 内订阅才用 `subscriptions.Listen/Track`。
 
 ## 5. Command
 
@@ -160,7 +171,7 @@ uiSettings.InitRoots(screen, overlay, popup);             // 三参，返回 UIS
 | `Start()` / `OnEnable()` | `protected override` | `Start` = `base.Start()` → `EnsureAttributesInitialized()`（幂等解析一次声明式特性）→ `Init()` → `_initialized = true` → `OnShow()`；覆写要调 `base` |
 | `uiSettings` | `protected UISettings uiSettings` | 懒加载 `injectionBinder.GetInstance<UISettings>()` |
 | `canvasScale` | `protected float canvasScale` | `uiSettings.canvasScale` |
-| `Show<T>()` | `protected T Show<T>() where T : SimplifyUI` | `uiSettings.CreateView<T>()`，**返回 T 供链式配置** |
+| `Show<T>()` | `protected T Show<T>() where T : SimplifyUI` | `uiSettings.CreateView<T>()` 的等价封装；`SimplifyUI` 派生类内首选，无 `Show<T>()` 的地方直接用 `uiSettings.CreateView<T>()` |
 | `Interactable(bool)` | `protected void Interactable(bool value)` | `uiSettings.Interactable(name, value)`，控制射线遮罩 |
 | `Signal<T>()` | `protected T Signal<T>() where T : BaseSignal` | `injectionBinder.GetInstance<T>()`，**返回 T 供链式 Dispatch** |
 | `BGM` / `Sound` / `Toast` | `protected virtual void ...(string)` | 占位空实现，业务自行覆写 |
@@ -172,8 +183,12 @@ uiSettings.InitRoots(screen, overlay, popup);             // 三参，返回 UIS
 `UISettings : ScriptableObject`（`UI/SimplifyIoC/Settings/UISettings.cs`），`[CreateAssetMenu(menuName = "Aixuma/UISettings")]`。`IPrefabCreator` 已拆到同目录独立文件 `IPrefabCreator.cs`（命名空间同为 `SimplifyIoC.Settings`），`UIType` 枚举仍留在 `UISettings.cs`。
 
 - `public CustomPrefabCreator[] prefabCreators` —— UI 预置体来源。
-- `UISettings InitRoots(Transform screen, Transform overlay, Transform popup)` —— **三参**（没有 `mask` 参数，遮罩取 `popup.GetChild(0)`），返回 `this` 供链式调用；建立各 `UIType` 根节点、遮罩按钮、安全区与 `canvasScale`。**框架内没有调用点，业务侧必须在启动路径上调用一次**，否则 `Show<T>()` 会因 `_viewRoot` 为空而失败。
-- `T CreateView<T>(Dictionary<UIType, Transform> roots = null) where T : SimplifyUI`；`SimplifyUI CreateView(string name, ...)`。
+- `void AddCreator(IPrefabCreator)` / `void RemoveCreator(IPrefabCreator)` —— 运行期增删来源；来源按 `IPrefabCreator.priority` 升序查询（值越小越先命中），同优先级保持原有顺序，null 直接剔除。`AddCreatorAt` 已移除。
+- UI 预置体：每个 `SimplifyUI` 对应一个 prefab 并登记到 `CustomPrefabCreator`；子对象在 prefab 中搭好、脚本用 `[Child]` 引用，不在代码里生成。prefab 保存位置默认与 `UISettings` 资产同目录（生成时可提前指定）。
+- `[SerializeField] private int _defaultSafeTop / _defaultSafeBottom`（默认 0，Inspector 配置）—— 安全区上下边距下限；`InitRoots` 仅在上下边距大于 0 时覆盖 Overlay 的 `offsetMax.y` / `offsetMin.y`，左右偏移保持预置体设置不变。
+- `[SerializeField] private int _defaultHeight`（默认 1920，Inspector 配置）—— `canvasScale = Screen.height / _defaultHeight` 的高度基准；配置值小于等于 0 时按 1920 处理。
+- `UISettings InitRoots(Transform screen, Transform overlay, Transform popup)` —— **三参**（没有 `mask` 参数，遮罩取 `popup.GetChild(0)`），返回 `this` 供链式调用；建立各 `UIType` 根节点、遮罩按钮、安全区与 `canvasScale`。**框架内没有调用点，业务侧必须在启动路径上调用一次**，否则 `Show<T>()` / `uiSettings.CreateView<T>()` 会因 `_viewRoot` 为空而失败。
+- `T CreateView<T>(Dictionary<UIType, Transform> roots = null) where T : SimplifyUI`（无 `Show<T>()` 处首选）；`SimplifyUI CreateView(string name, ...)`。
 - **没有 `ReleaseView<T>()`**：关界面用 `SimplifyUI.Hide()`；`Hide(true)` 广播 `onRecycle`，由 `disposeOnHide` 决定销毁还是回 `_viewCache`。`GetView<T>()` 只查询当前已显示的视图。
 - `void Clear()`、`void Interactable(string, bool)`、`Vector2 ScreenToAnchored` / `WorldToAnchored` / `WorldToScreen` / `Vector3 ScreenToWorld`。
 - 只读属性：`safeAreaTop` / `safeAreaBottom` / `canvasHeight` / `canvasScale` / `canvasRectTrans` / `camera`。
@@ -184,7 +199,7 @@ public enum UIType { Screen, Overlay, Popup, Toast }
 
 `IToast`（`UI/SimplifyIoC/UI/IToast.cs`）：`IToast SetMessage(string message, float duration = 2)`、`IToast MoveUp()`，均返回 `IToast` 供链式调用。`UIType.Toast` 的视图**必须实现 `IToast`**，否则 `UISettings.ShowToast` 直接返回、界面不会显示。
 
-`CustomPrefabCreator : ScriptableObject`：`bool GetUIPrefab(string, out SimplifyUI)` / `bool GetUIPrefab(Type, out SimplifyUI)` / `bool GetBootstrapPrefab(string, out Bootstrap)`。`DefaultPrefabCreator` 用 `[SerializeField] List<SimplifyUI> _views` 建名字与类型索引——**每个 UI 预置体都要登记，否则 `Show<T>()` 返回 null**。
+`CustomPrefabCreator : ScriptableObject`：`bool GetUIPrefab(string, out SimplifyUI)` / `bool GetUIPrefab(Type, out SimplifyUI)` / `bool GetBootstrapPrefab(string, out Bootstrap)`。`DefaultPrefabCreator` 用 `[SerializeField] List<SimplifyUI> _views` 建名字与类型索引——**每个 UI 预置体都要登记，否则 `Show<T>()` / `uiSettings.CreateView<T>()` 返回 null**。
 
 ## 9. 声明式特性
 
