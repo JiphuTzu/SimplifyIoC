@@ -1,7 +1,7 @@
 // 模板：UI 界面（View 承接全部逻辑，不使用 Mediator）。
 // 替换 {{FEATURE}} / {{ROOT_NS}} / {{PAYLOAD_TYPE}}。
 // 预置体必须登记到 CustomPrefabCreator（DefaultPrefabCreator 的 _views 列表），否则 Show<T>() 返回 null。
-// 子对象在 prefab 中搭好并用 [Child] 引用；不要在代码里 BuildUI 式生成子对象（new GameObject / AddComponent / Instantiate）。
+// 子对象由助手直接编辑 prefab 补齐并用 [Child] 引用；不要在代码里 BuildUI 式生成子对象（new GameObject / AddComponent / Instantiate），也不要修正静态布局。
 // prefab 保存位置默认与 UISettings 资产同目录。
 using SimplifyIoC.Settings;
 using SimplifyIoC.UI;
@@ -17,8 +17,10 @@ namespace {{ROOT_NS}}.Views
         // public override UIType type => UIType.Popup;   // Screen(默认) / Overlay / Popup / Toast
         // public override bool disposeOnHide => false;  // false = 隐藏后回池复用
 
-        [Child] public Text title;
-        [Child] public Button confirm;
+        // [Child] 以自身 transform 取组件；[Child(true)] 按字段名(忽略大小写、去前导下划线)递归找同名子物体；
+        // [Child("path")] 走 transform.Find；[Child("path", true)] 把路径节点自身并入数组/List。
+        [Child(true)] public Text title;
+        [Child(true)] public Button confirm;
 
         private {{PAYLOAD_TYPE}} _data;
 

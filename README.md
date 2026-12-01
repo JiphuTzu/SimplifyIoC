@@ -2,7 +2,7 @@
 
 A layered MVCS framework for Unity: container, signals, commands and view mediation on hierarchical Bootstrap scopes.
 
-当前版本 **2.2.1**（Unity 2022.3+）。包内说明见 [Assets/SimplifyIoC/README.md](Assets/SimplifyIoC/README.md)，版本变更见 [CHANGELOG](Assets/SimplifyIoC/CHANGELOG.md)。
+当前版本 **2.2.2**（Unity 2022.3+）。包内说明见 [Assets/SimplifyIoC/README.md](Assets/SimplifyIoC/README.md)，版本变更见 [CHANGELOG](Assets/SimplifyIoC/CHANGELOG.md)。
 
 ## 修改内容
 + 修改为一个UPM的结构，能够通过UnityPackageManager的git方式安装。
@@ -28,7 +28,7 @@ A layered MVCS framework for Unity: container, signals, commands and view mediat
 ```
 + 设置tag的版本名并上传
 ```
-    git tag 2.2.1 upm
+    git tag 2.2.2 upm
     git push origin upm --tags
 ```
 

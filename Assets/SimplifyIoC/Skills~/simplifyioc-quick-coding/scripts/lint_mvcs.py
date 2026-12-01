@@ -93,9 +93,9 @@ def check(path: Path) -> list[tuple[str, str, int, str]]:
         if "{ get" not in head and "get;" not in head:
             add(ERROR, "E003", lineno(match.end()), "[Inject] 只能标属性 { get; set; }，不能标字段")
 
-    # 2.2.0 起启动命令可选：旧无参钩子已删除；声明了 StartupCommand 才要求在 Launch() 中绑定
+    # 启动命令可选：E004 兼查旧版无参钩子残留（框架无此覆写点）与启动命令未绑定
     if re.search(r"override\s+void\s+SetStartupCommand\s*\(", code):
-        add(ERROR, "E004", 1, "无参 SetStartupCommand() 钩子已删除：改为覆写 Launch()，先 SetStartupCommand<T>() 再 base.Launch()")
+        add(ERROR, "E004", 1, "旧版 override void SetStartupCommand() 残留：框架无此覆写点，启动命令应在 Launch() 中用 SetStartupCommand<T>() 指定")
     elif re.search(r"\bclass\s+\w*StartupCommand\b", code) and not re.search(r"SetStartupCommand\s*<", code):
         add(ERROR, "E004", 1, "声明了 StartupCommand 却未在 Launch() 中调用 SetStartupCommand<T>()")
 

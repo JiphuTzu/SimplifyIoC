@@ -30,7 +30,7 @@
 
 | 成员 | 签名 / 说明 |
 | --- | --- |
-| 启动命令 | 覆写 `public override void Launch()`，体内先 `SetStartupCommand<T>()`（`T : Command`）再 `base.Launch()`；`SetStartupCommand<T>()` 内部为 `BindCommand<StartupSignal, T>(true)`。**不再覆写无参 `SetStartupCommand()`** |
+| 启动命令 | 覆写 `public override void Launch()`，体内先 `SetStartupCommand<T>()`（`T : Command`）再 `base.Launch()`；`SetStartupCommand<T>()` 内部为 `BindCommand<StartupSignal, T>(true)`。`SetStartupCommand<T>()` 为 `protected` 非 virtual 方法，框架无无参覆写点（`Bootstrap.cs` XML 注释中的旧示例是文档残留） |
 | 四组绑定钩子 | `protected virtual void BindCommands()` / `BindViews()` / `BindSignals()` / `BindValues()`，由 `sealed MapBindings()` 依次调用——**不要覆写 `MapBindings()`** |
 | 启动 | `protected virtual void Start()` 只调 `Launch()`；覆写必须 `base.Start()`。启动命令通过覆写 `Launch()` 指定 |
 | 派发启动信号 | `public override void Launch()` → `injectionBinder.GetInstance<StartupSignal>().Dispatch()` |
@@ -121,6 +121,8 @@ uiSettings.InitRoots(screen, overlay, popup);             // 三参，返回 UIS
 
 UI 生成不走 Signal 中转：`SimplifyUI` 派生类内用 `Show<T>()` 链式创建并配置（`Show<T>()` 就是 `uiSettings.CreateView<T>()` 的封装）；Bootstrap / Command 等没有 `Show<T>()` 的地方直接写 `uiSettings.CreateView<T>()`。`UISettings` 没有 `ReleaseView<T>()`；关闭界面用 `SimplifyUI.Hide()`，回收由 `onRecycle` / `disposeOnHide` 决定销毁还是回缓存。
 
+**View 之间切换不走 Signal**：在 View A 内写 `Show<B>(); Hide();`，先显示目标 View 再销毁当前 View。`disposeOnHide` 保持默认 `true`，不覆写 `false`、不复用实例；不要为“打开某 View”或“数据变了刷新另一个 View”新增信号。跨 View 数据走静态数据服务或存储，由新 View 在 `Init()` / `OnShow()` 自行读取。
+
 ## 4. Signal
 
 `Signal` / `Signal<T>` / `Signal<T,U>` / `Signal<T,U,V>` / `Signal<T,U,V,W>` —— 最多 4 个载荷（`Signals/Signal.cs`）。
@@ -178,13 +180,15 @@ UI 生成不走 Signal 中转：`SimplifyUI` 派生类内用 `Show<T>()` 链式�
 
 `Signal<T>()` 是 UI 层唯一的取信号简写（`View.GetSignal<T>()` 已移除）；普通 View 请写 `injectionBinder.GetInstance<T>()`。注意它是方法，`SimplifyIoC.Signals.Signal<T>` 是类型：`Signal<X>()` 带括号即调用方法；不要在 UI 类里声明 `Signal<T>` 类型成员。
 
+`disposeOnHide` 默认 `true`（隐藏即 `Destroy`）；除非用户明确要求复用，否则不要覆写为 `false`。View 之间互斥切换时尤其要保留默认值，避免旧 View 被缓存复用。
+
 ## 8. UISettings / UIType / 预置体
 
 `UISettings : ScriptableObject`（`UI/SimplifyIoC/Settings/UISettings.cs`），`[CreateAssetMenu(menuName = "Aixuma/UISettings")]`。`IPrefabCreator` 已拆到同目录独立文件 `IPrefabCreator.cs`（命名空间同为 `SimplifyIoC.Settings`），`UIType` 枚举仍留在 `UISettings.cs`。
 
 - `public CustomPrefabCreator[] prefabCreators` —— UI 预置体来源。
 - `void AddCreator(IPrefabCreator)` / `void RemoveCreator(IPrefabCreator)` —— 运行期增删来源；来源按 `IPrefabCreator.priority` 升序查询（值越小越先命中），同优先级保持原有顺序，null 直接剔除。`AddCreatorAt` 已移除。
-- UI 预置体：每个 `SimplifyUI` 对应一个 prefab 并登记到 `CustomPrefabCreator`；子对象在 prefab 中搭好、脚本用 `[Child]` 引用，不在代码里生成。prefab 保存位置默认与 `UISettings` 资产同目录（生成时可提前指定）。
+- UI 预置体：每个 `SimplifyUI` 对应一个 prefab 并登记到 `CustomPrefabCreator`；子对象由助手直接编辑 prefab 补齐、脚本用 `[Child]` 引用，不在代码里生成或修正布局。prefab 保存位置默认与 `UISettings` 资产同目录（生成时可提前指定）。
 - `[SerializeField] private int _defaultSafeTop / _defaultSafeBottom`（默认 0，Inspector 配置）—— 安全区上下边距下限；`InitRoots` 仅在上下边距大于 0 时覆盖 Overlay 的 `offsetMax.y` / `offsetMin.y`，左右偏移保持预置体设置不变。
 - `[SerializeField] private int _defaultHeight`（默认 1920，Inspector 配置）—— `canvasScale = Screen.height / _defaultHeight` 的高度基准；配置值小于等于 0 时按 1920 处理。
 - `UISettings InitRoots(Transform screen, Transform overlay, Transform popup)` —— **三参**（没有 `mask` 参数，遮罩取 `popup.GetChild(0)`），返回 `this` 供链式调用；建立各 `UIType` 根节点、遮罩按钮、安全区与 `canvasScale`。**框架内没有调用点，业务侧必须在启动路径上调用一次**，否则 `Show<T>()` / `uiSettings.CreateView<T>()` 会因 `_viewRoot` 为空而失败。
@@ -229,7 +233,15 @@ protected override void Start()
 | `[Construct]` | 全局 | Constructor | 标记首选构造函数 |
 | `[PostConstruct(priority)]` | 全局 | Method | 注入后无参回调；priority 控制顺序 |
 | `[ListensTo(typeof(S))]` | 全局 | Method | 信号→方法；签名必须与 Signal 完全匹配；基类 private 方法扫不到 |
-| `[Child]` / `[Child("path")]` / `[Child("path", true)]` | `SimplifyIoC.Utils` | Field | 按名字或路径收集子物体组件，支持数组与 `List<>` |
+| `[Child]` / `[Child("path")]` / `[Child(true)]` / `[Child("path", true)]` | `SimplifyIoC.Utils` | Field | 四个重载定位子物体/组件，语义见下方；支持 `GameObject`、`Component` 子类及其数组与 `List<>` |
 | `[BindEvent("onClick", nameof(btn))]` | `SimplifyIoC.Utils` | **Method** | UnityEvent → 方法；第二参起是事件宿主成员名，可多个，支持数组与 `List<>` |
 | `[BindMethod("n1", "n2")]` / `[BindMethod(order = -1)]` | `SimplifyIoC.Utils` | Method | 注册到名字，之后 `InvokeBind("名", 参数)` |
 | `[MainThread(times, interval)]` | `SimplifyIoC.Utils` | Method | 让无参方法在主线程 Update 中按次数/间隔重复执行（`times` 默认 -1） |
+
+**`[Child]` 四个重载（`ChildAttribute.cs`）**
+
+- `[Child]`：无 path、`sameAsField=false`，以 **UI 自身 transform** 为起点；单值字段取自身 `GetComponent<T>()`（或 gameObject），数组/`List<>` 收集自身的直接子物体。
+- `[Child(true)]`：无 path、`sameAsField=true`，按**字段名**递归查找同名子物体——字段名转小写并去掉前导下划线（`_cancel` → `cancel`），对象名忽略大小写需与之相同（查找包含自身）。
+- `[Child("path")]`：`transform.Find(path)` 定位到节点；单值取该节点组件/gameObject，数组/`List<>` 收集其直接子物体。
+- `[Child("path", true)]`：同上，但 `includeParent=true` 会把**路径节点自身**也并入数组/`List<>`；该 bool 只对集合字段有效，单值字段忽略。**`[Child(true)]` 的 bool 是 `sameAsField`，与 `includeParent` 完全不同。**
+- 字段已有值（含 Inspector / `[SerializeField]` 赋值）时解析器跳过；字段类型只支持 `GameObject`、`Component` 子类及其数组/`List<>`。
