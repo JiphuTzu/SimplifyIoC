@@ -1,4 +1,15 @@
 ﻿# CHANGELOG
+## 2.2.2
+### 修复
++ **`[BindEvent]` 改用公开的 `AddListener(UnityAction[...])` 委托绑定，彻底绕开 IL2CPP 裁剪**：原实现反射调用 `UnityEventBase.AddListener(object targetObj, MethodInfo method)`（protected 且没有任何静态调用点），Managed Stripping 会剥掉该重载；2.2.1 在 `link.xml` 保留 `UnityEventBase` 对 UnityEngine 引擎程序集并不生效，打包版的 `[BindEvent]` 仍会 `GetMethod` 返回 null 后静默跳过。现按事件的实际类型查找公开的 `AddListener`，用 `Delegate.CreateDelegate` 生成委托后调用；事件类型没有可用重载或委托签名不匹配时输出 `Debug.LogWarning`，不再无声失败。`link.xml` 中原有保留项保留但不再被绑定路径依赖，编辑器与未裁剪构建行为不变。
+
+### 随包 Skill 更新
++ **新增 Prefab YAML 生成能力**：`references/prefab-yaml.md` 给出 uGUI / TMP 组件固定 GUID、完整字段与层级接线规则；`scripts/prefab_yaml.py` 提供 `PrefabBuilder`，自动探测工程是否引入 TMP 并决定文本后端（也可显式回退 uGUI），负责 fileID 分配、`m_Children` / `m_Father` 接线、悬空引用 `verify()` 与写盘前校验。新增 UI 时由助手直接编辑 `.prefab` 落地，无需打开 Unity 或从 PackageCache 找组件模板，也不让用户手动搭建。
++ **约定与文档对齐**：View 之间切换统一写 `Show<T>(); Hide();`，不为“打开 / 刷新另一个 View”新增信号，共享数据走静态服务或存储；`disposeOnHide` 保持默认 `true`。补全 `[Child]` 四个重载的语义（`[Child(true)]` 是 `sameAsField`，`[Child("path", true)]` 是 `includeParent`），`SimplifyUI.cs.tpl` 改用 `[Child(true)]` 按字段名找同名子物体；启动命令在 `Launch()` 中用 `SetStartupCommand<T>()` 指定，框架无无参 `SetStartupCommand()` 覆写点。`SKILL.md` / `README.md` / `references/{api,pitfalls}.md` / `lint_mvcs.py` 同步精简并对齐源码（E004 文案修正）；Skill 内部版本锚点仍为 2.2.0（API 未变，同 2.2.1 的处理）。
+
+### 其它
++ 版本字面量同步：`package.json`、根 `README.md`（当前版本与 tag 示例）改为 2.2.2。无 API 变更，无迁移步骤。
+
 ## 2.2.1
 ### 修复
 + **`link.xml` 补齐 IL2CPP 裁剪保留项 `UnityEngine.Events.UnityEventBase`**：`BindEventExtension` 通过反射调用 `UnityEventBase` 上 `protected` 的 `AddListener(object targetObj, MethodInfo method)` 完成 `[BindEvent]` 绑定；该重载没有任何静态调用点，Managed Stripping 会把它连同基类一起剥掉，导致 `GetMethod` 返回 null、`ual?.Invoke` 静默跳过——打包版所有 `[BindEvent]` 绑定零注册且无任何报错。新增 `UnityEngine.CoreModule` 程序集下的 `<type fullname="UnityEngine.Events.UnityEventBase" preserve="all" />`；只保留 `UnityEvent` 及其泛型派生类不会连带保留基类的 protected 成员。仅影响开启了代码裁剪的打包版，编辑器与未裁剪构建的行为不变。

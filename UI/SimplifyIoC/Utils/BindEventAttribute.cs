@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Reflection;
+using UnityEngine;
 using UnityEngine.Events;
 using UnityEngine.Scripting;
 
@@ -141,15 +142,48 @@ namespace SimplifyIoC.Utils
         //AddListener 的 MethodInfo 按事件类型缓存，避免每次调用都 GetMethod。
         private static readonly Dictionary<Type, MethodInfo> _ADD_LISTENER_CACHE = new();
 
+        /// <summary>
+        /// 用公开的 AddListener(UnityAction[...]) 绑定，而不是反射调用
+        /// UnityEventBase.AddListener(object, MethodInfo)。后者是 protected 且只有反射引用，
+        /// IL2CPP + managed stripping 会把它剥掉（link.xml 对 UnityEngine 引擎程序集不生效），
+        /// 打包后 GetMethod 返回 null、绑定静默失效且没有任何报错。
+        /// </summary>
         private static void AddListener(UnityEventBase ue, object target, MethodInfo method)
         {
             var type = ue.GetType();
-            if (!_ADD_LISTENER_CACHE.TryGetValue(type, out var ual))
+            if (!_ADD_LISTENER_CACHE.TryGetValue(type, out var add))
             {
-                ual = type.GetMethod("AddListener", BindingFlags.Instance | BindingFlags.NonPublic);
-                _ADD_LISTENER_CACHE[type] = ual;
+                add = FindPublicAddListener(type);
+                _ADD_LISTENER_CACHE[type] = add;
             }
-            ual?.Invoke(ue, new[] { target, method });
+            if (add == null)
+            {
+                Debug.LogWarning($"[BindEvent] {type.FullName} 没有可用的公开 AddListener，事件未绑定");
+                return;
+            }
+
+            try
+            {
+                var delegateType = add.GetParameters()[0].ParameterType;
+                var handler = Delegate.CreateDelegate(delegateType, target, method);
+                add.Invoke(ue, new object[] { handler });
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning($"[BindEvent] 绑定 {type.FullName}.{method.Name} 失败：{e.Message}");
+            }
+        }
+
+        private static MethodInfo FindPublicAddListener(Type eventType)
+        {
+            foreach (var m in eventType.GetMethods(BindingFlags.Instance | BindingFlags.Public))
+            {
+                if (m.Name != "AddListener") continue;
+                var parameters = m.GetParameters();
+                if (parameters.Length == 1 && typeof(Delegate).IsAssignableFrom(parameters[0].ParameterType))
+                    return m;
+            }
+            return null;
         }
 
         //事件成员查找按 (类型, 名称) 缓存；MemberInfo 为 null 表示确认无此成员。

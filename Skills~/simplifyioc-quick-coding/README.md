@@ -4,6 +4,7 @@
 - **适配框架**：SimplifyIoC **2.2.0**（UPM 包 `com.aixuma.simplifyioc`）
 - **文档日期**：2026-11-11
 - **依据**：`Assets/SimplifyIoC/Runtime/` 与 `Assets/SimplifyIoC/UI/` 源码、包内 `README.md`、`CHANGELOG.md` 的 `2.2.0` 段（文档与源码已对齐）
+- **源码结构**：UI 能力在独立程序集 `Aixuma.SimplifyIoC.UI`（与 `Runtime/` 平级的 `UI/`），核心 `Runtime/` 不含 UI 类型、也不依赖 uGUI
 
 ---
 
@@ -33,15 +34,17 @@ cp -R Assets/SimplifyIoC/Skills~/simplifyioc-quick-coding ~/.workbuddy/skills/
 - **现行硬约束与反模式**清单（`references/pitfalls.md`）
 - **5 个 C# 骨架模板**（`assets/templates/`；启动命令作为 Bootstrap 的私有嵌套类，不单独建模板）
 - **静态自检脚本**（`scripts/lint_mvcs.py`）
+- **Prefab YAML 模板与生成库**（`references/prefab-yaml.md` + `scripts/prefab_yaml.py`）：内置 uGUI 与 TMP 组件固定 GUID 及 Image / Text / Button / InputField 等完整字段，自动探测工程是否引入 TMP 并决定用 TMP 还是回退 uGUI，直接编辑 `.prefab` 落地 UI，无需打开 Unity 找模板
 
-边界：**不修改框架源码**，不替代 Unity 编译，不跑自动化测试。生成后由人在 Unity 编辑器里挂载、连线并验证。
+边界：**不修改框架源码**，不替代 Unity 编译，不跑自动化测试。生成后由助手直接编辑 prefab / 场景文件落地层级与引用，验收由人在 Unity 编辑器完成。
 
-## 二、三条默认约定（优先级高于框架通用示例）
+## 二、默认约定（优先级高于框架通用示例）
 
 1. **View 承接全部逻辑，不使用 Mediator。** 不生成 `Mediator`、不写 `BindView<V,M>()`、不覆写 `BindViews()`。
    依据：`MediationBinder.Trigger(Awake)` 在没有 Mediator 绑定时仍会执行 `InjectViewAndChildren`（`MediationBinder.cs`），完成容器注入与 `[ListensTo]` 挂载，所以 `[Inject]` / `[PostConstruct]` / `[ListensTo]` 在纯 View 下照常生效。**声明式特性不在此列**：`[Child]` / `[BindEvent]` / `[BindMethod]` / `[MainThread]` 只有 `SimplifyUI` 自动解析，普通 View 要显式解析或改用 `[SerializeField]`。
 2. **UI 界面一律以 `SimplifyUI` 为基类**（`SimplifyIoC.UI`）；只有非 UI 的场景表现层才直接继承 `View`（`SimplifyIoC.Mediations`）。
 3. **优先链式编程**：绑定写完整 fluent 链，业务侧一律用 `BindValue` / `BindCommand` / `BindHandler` 便捷方法，UI 配置器 `SetXxx()` 返回 `this`，View / SimplifyUI 内用 `Show<T>().SetTitle(title)` 链式，没有 `Show<T>()` 的地方用 `uiSettings.CreateView<T>().SetTitle(title)`，UI 内派发写 `Signal<T>().Dispatch(...)`。
+4. **View 之间切换一律用 `Show<T>()`，不用信号中转**：从 View A 切到 View B 时在 A 内写 `Show<B>(); Hide();`，显示新 View 的同时销毁旧 View。不要为“打开某 View”或“通知另一个 View 刷新”新增信号；共享数据放静态数据服务 / 存储，新 View 自行在 `Init()` / `OnShow()` 读取。`disposeOnHide` 保持默认 `true`，不复用实例。
 
 ## 三、安装
 
@@ -86,9 +89,9 @@ cp -R Assets/SimplifyIoC/Skills~/simplifyioc-quick-coding ~/.workbuddy/skills/
 | 跨场景共享实例 | 无需新增类型 | **链根**一处 `BindValue<I, V>(true)` |
 | 事件只需调用一个服务方法 | 无需 Command | `BindCommands()` → `BindHandler<S, TService>(...)`（与 `BindCommand` 互斥） |
 
-工作流：**读参考 → 需求映射分层 → 套模板落地 → 按链式规范写 → 跑自检 → 给交付说明**。数据走注入绑定，事件走 Signal → Command，表现层逻辑全部留在 View / SimplifyUI。
+工作流：**读参考 → 需求映射分层 → 套模板落地（含链式规范）→ 自检 → 交付说明**。数据走注入绑定，事件走 Signal → Command，表现层逻辑全部留在 View / SimplifyUI。
 
-UI 一律落实到 prefab：层级与子对象在 prefab 中搭好，脚本只用 `[Child]` 引用，不在代码里 BuildUI 式生成子对象；prefab 保存位置先询问，默认与 `UISettings` 资产同目录。
+UI 一律静态化到 prefab：层级与子对象由助手直接编辑 prefab 文件落地，不让用户手动搭建，也不在运行时用代码生成；脚本只用 `[Child]` / `[SerializeField]` 引用，不做布局修正；prefab 保存位置先询问，默认与 `UISettings` 资产同目录。
 
 ## 六、模板与占位符
 
@@ -126,7 +129,7 @@ python scripts/lint_mvcs.py Assets/Examples/Scripts/Aixuma/ScoreUI.cs
 | --- | --- | --- |
 | E002 | ERROR | AOT 禁用 `Expression.Compile` / `Reflection.Emit` |
 | E003 | ERROR | `[Inject]` 只能标属性 `{ get; set; }`，不能标字段 |
-| E004 | ERROR | 覆写已删除的无参 `SetStartupCommand()`；或声明了 `StartupCommand` 却未在 `Launch()` 中调用 `SetStartupCommand<T>()`（无启动命令的 Bootstrap 不报） |
+| E004 | ERROR | 出现旧版 `override void SetStartupCommand()` 残留写法（框架无此覆写点）；或声明了 `StartupCommand` 却未在 `Launch()` 中调用 `SetStartupCommand<T>()`（无启动命令的 Bootstrap 不报） |
 | E101 / E102 / E103 | ERROR | `\r\r\n` / CRLF / 孤立 CR —— 本仓库要求纯 LF |
 | W201 | WARN | 出现 `Mediator` / `BindView<` / `.Mediators` 命名空间 |
 | W202 | WARN | UI 类名却直接继承 `View`（应以 `SimplifyUI` 为基类） |
@@ -143,20 +146,44 @@ python scripts/lint_mvcs.py Assets/Examples/Scripts/Aixuma/ScoreUI.cs
 
 本 Skill **不做旧名 / 废弃 API 禁用检查**：文档已与 2.2.0 源码对齐，只记录现行 API；写错旧写法由 Unity 编译器报错把关。
 
-## 八、生成后必做的手工事项
+## 八、Prefab YAML 生成
 
-1. 把 `XxxBootstrap` 挂到显示层级顶部的 GameObject；框架由 `Awake` 驱动 `Init()`，归属沿 Transform 自动解析。
+新增 UI 层级时，用 `scripts/prefab_yaml.py` 直接编辑 `.prefab`，无需打开 Unity 或到安装目录找组件模板。组件 GUID 与完整字段见 `references/prefab-yaml.md`。
+
+```python
+import prefab_yaml as py
+b = py.PrefabBuilder('Assets/Prefabs/MyPanel.prefab')  # 自动探测 TMP / uGUI
+# 需要强制 uGUI 时：py.PrefabBuilder(path, text_backend='ugui')
+root_rt = b.rt_of(b.find_go('Root'))
+go, rt, _ = b.game_object('EditPanel', root_rt, (0, 0, 1, 1), (0, 0), (0, 0))
+b.image(go, (0.06, 0.07, 0.10, 0.96))
+b.add_child(root_rt, rt)
+b.make_button(rt, 'SaveButton', 0, -40, '保存')
+b.make_input(rt, 'NameInput', -80, '名称')
+if b.verify():
+    raise RuntimeError('存在悬空 fileID')
+b.save()
+```
+
+`verify()` 会检查所有 `{fileID: n}` 指向的文档是否存在；`save()` 在有悬空引用时拒绝写盘。脚本只在新对象内部设置布局，不改动已有对象的 anchor / size / position。
+
+## 九、生成后必须落地的绑定与验证
+
+1. 由助手直接编辑场景文件，把 `XxxBootstrap` 挂到显示层级顶部的 GameObject；框架由 `Awake` 驱动 `Init()`，归属沿 Transform 自动解析。
 2. 用 `SimplifyUI` 时：绑定 `UISettings` 资产，并在启动路径上**调用一次** `InitRoots(screen, overlay, popup)`（三参，返回 `UISettings`；框架内无调用点）。
-3. 每个 UI prefab 登记到 `CustomPrefabCreator`（`DefaultPrefabCreator` 的 `_views` 列表），否则 `uiSettings.CreateView<T>()` 返回 null；`UIType.Toast` 的视图还要实现 `IToast`。子对象都在 prefab 里搭好，脚本不生成子对象。
+3. 每个 UI prefab 登记到 `CustomPrefabCreator`（`DefaultPrefabCreator` 的 `_views` 列表），否则 `uiSettings.CreateView<T>()` 返回 null；`UIType.Toast` 的视图还要实现 `IToast`。子对象由助手直接编辑 prefab 补齐，不让用户手动搭建；脚本不生成子对象或修正布局。
 4. 只用于 UI 通知、没有绑定命令的信号，在 `BindSignals()` 里显式注册成单例。
 5. `.meta` 交给 Unity 自动生成，不要手写 GUID；改名 / 移动资产后校验 `*.unity` / `*.prefab` 的 `m_Script` GUID 链路。
 6. 文本文件保持**纯 LF** 行尾。
 7. 在 Unity 编辑器里手动验证：本项目不跑自动化测试，Skill 不会声称「已编译通过」。
 
-## 九、常见问题
+## 十、常见问题
 
 **Q：为什么没有生成 Mediator？**
 A：这是本 Skill 的默认约定（见第二节）。View / SimplifyUI 已能拿到注入与 `[ListensTo]`，逻辑全部留在视图内即可。注意 `[Child]` / `[BindEvent]` / `[BindMethod]` / `[MainThread]` **只有 `SimplifyUI` 自动解析**，普通 View 需显式跑解析链或改用 `[SerializeField]`。只有你明确要求时才例外。
+
+**Q：两个 View 之间要互相通知，该用哪个 Signal？**
+A：不用 Signal。View 之间切换统一写 `Show<T>()` 打开目标 View，紧接着 `Hide()` 当前 View；旧 View 直接销毁，不复用，也不派发“打开 / 刷新”信号。共享数据放静态数据服务或存储，新 View 自己读取。
 
 **Q：`Show<T>()` / `uiSettings.CreateView<T>()` 返回 null / 界面不显示？**
 A：先查 UI 预置体是否登记、 `UISettings` 是否绑定且 `InitRoots` 是否调用过；Toast 还要实现 `IToast`。
@@ -179,7 +206,7 @@ A：不可以，除非你明确要求。发现框架缺陷时 Skill 只报告，
 **Q：框架升级到 3.x 后还能用吗？**
 A：需要重新核对 `references/api.md` 与 `references/pitfalls.md`。本包按 2.2.0 源码固化，版本跨度较大时不要直接套用。
 
-## 十、包内文件
+## 十一、包内文件
 
 ```
 simplifyioc-quick-coding/
@@ -187,7 +214,8 @@ simplifyioc-quick-coding/
 ├── README.md                     本说明
 ├── references/
 │   ├── api.md                    现行 API 速查（含 SimplifyUI / UISettings / UIType / IToast）
-│   └── pitfalls.md               现行硬约束与反模式
+│   ├── pitfalls.md               现行硬约束与反模式
+│   └── prefab-yaml.md            uGUI 组件 GUID、Prefab YAML 裸模板与层级接线规则
 ├── assets/templates/
 │   ├── Bootstrap.cs.tpl
 │   ├── Signal.cs.tpl
@@ -195,7 +223,8 @@ simplifyioc-quick-coding/
 │   ├── SimplifyUI.cs.tpl
 │   └── View.cs.tpl
 └── scripts/
-    └── lint_mvcs.py
+    ├── lint_mvcs.py
+    └── prefab_yaml.py            Prefab YAML 生成库（uGUI/TMP 模板、fileID 分配、引用校验、后端自动探测）
 ```
 
 生成代码时由 `SKILL.md` 决定是否加载 `references/`；`README.md` 面向人阅读，不必加载。

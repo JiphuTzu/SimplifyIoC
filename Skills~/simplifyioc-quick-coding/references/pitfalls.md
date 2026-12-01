@@ -19,8 +19,8 @@
 - **信号必须先注册成单例才能取到**：`BindCommand<S,C>()` 会自动把 S 注册为单例；只用于 UI 通知、没有绑定命令的信号，要在 `BindSignals()` 里显式 `BindSignal<S>()`，否则 `Signal<T>()` / `injectionBinder.GetInstance<S>()` / `[Inject] S` 都拿不到。
 - **`MapBindings()` 在 `SimplifyBootstrap` 里是 `sealed override`**，只覆写四个 `Bind*` 钩子。它在 `Init` 的构造期被虚调用：只放**类型绑定**；Unity 序列化字段此时已由反序列化填好、可安全读取，但不要依赖派生类里 C# 字段初始化器赋的值。
 - **`Bootstrap.Init()` 是 `internal` 无参**，由 `Awake` 驱动，业务侧不直接调用。归属自动解析（Transform 层级 > `Bootstrap.root`）。
-- **覆写 `Start()` 必须 `base.Start()`**；`SimplifyBootstrap.Start()` 只调 `Launch()`。启动命令不再覆写 `SetStartupCommand()`，改为覆写 `Launch()`：先 `SetStartupCommand<T>()` 再 `base.Launch()`。只覆写 `Awake()` 也要 `base.Awake()`。直接派生 `Bootstrap` 的类需自行显式 `Launch()`。
-- **启动命令写成 `SimplifyBootstrap` 派生类内的私有嵌套类**（`private class StartupCommand : Command`），不单独建 `.cs` 文件；在覆写的 `Launch()` 里调 `SetStartupCommand<StartupCommand>()` 指定，不覆写无参 `SetStartupCommand()`。链路 `CommandInstanceProvider` → `Injector.Instantiate` → `ReflectionBinder.FindPreferredConstructor` → `ConstructorInfo.Invoke` 对私有嵌套类型可行（框架自身 `SimplifyBootstrap.cs:163` 的 `private class StartupSignal` 已走通）。**必须保持编译器默认 public 无参构造**，显式写 private 构造会让 `FindPreferredConstructor` 返回 null 并抛 `The reflector requires concrete classes`。Unity 的「MonoBehaviour 派生类独占同名 `.cs`」只约束 Component；`Command` 不是 MonoBehaviour。
+- **覆写 `Start()` 必须 `base.Start()`**；`SimplifyBootstrap.Start()` 只调 `Launch()`。启动命令在覆写的 `Launch()` 中指定：先 `SetStartupCommand<T>()` 再 `base.Launch()`。只覆写 `Awake()` 也要 `base.Awake()`。直接派生 `Bootstrap` 的类需自行显式 `Launch()`。
+- **启动命令写成 `SimplifyBootstrap` 派生类内的私有嵌套类**（`private class StartupCommand : Command`），不单独建 `.cs` 文件；在覆写的 `Launch()` 里调 `SetStartupCommand<StartupCommand>()` 指定。链路 `CommandInstanceProvider` → `Injector.Instantiate` → `ReflectionBinder.FindPreferredConstructor` → `ConstructorInfo.Invoke` 对私有嵌套类型可行（框架自身 `SimplifyBootstrap.cs:163` 的 `private class StartupSignal` 已走通）。**必须保持编译器默认 public 无参构造**，显式写 private 构造会让 `FindPreferredConstructor` 返回 null 并抛 `The reflector requires concrete classes`。Unity 的「MonoBehaviour 派生类独占同名 `.cs`」只约束 Component；`Command` 不是 MonoBehaviour。
 - **netstandard2.1 / C# 9**：无协变返回（CS8830）；AOT 禁止 `Expression.Compile` / `Reflection.Emit`，反射解析一律委托化。包内自带 `link.xml` 裁剪兜底。
 
 ## 三、View / SimplifyUI 生命周期
@@ -29,8 +29,9 @@
 - **`Init()` 是一次性初始化，`OnShow()` 是每次展示的刷新**。`disposeOnHide = false` 的 UI 会从缓存复用，状态重置必须放 `OnShow()`，不要放 `Init()`。
 - `Hide(false)` 只关闭、不广播 `onRecycle`（切换 Screen 时框架内部使用）；业务侧关界面用 `Hide()`。
 - `disposeOnHide` 默认 `true` → 隐藏即 `Destroy`；`false` → 回 `UISettings._viewCache` 复用。
+- **View 之间不要用 Signal 切换或同步**：打开另一个 View 一律在调用方写 `Show<T>(); Hide();`，显示新 View 时旧 View 直接销毁。仅为“打开某 View”或“通知另一个 View 刷新”而新增 `OpenXxxSignal` / `XxxChangedSignal` 属于反模式；共享数据放静态数据服务 / 存储，新 View 在 `Init()` / `OnShow()` 自行读取。`disposeOnHide` 保持默认 `true`，不要覆写成 `false` 复用实例。
 - **`Show<T>()` / `uiSettings.CreateView<T>()` 依赖预置体登记**：`CustomPrefabCreator.GetUIPrefab(Type, out ...)` 找不到就返回 `null`。`DefaultPrefabCreator` 用 `[SerializeField] List<SimplifyUI> _views` 按名字与类型建索引，每个 UI 预置体都要登记。
-- **UI 子对象必须来自 prefab，不在代码里搭**：层级与子对象在 prefab 中搭好，脚本用 `[Child]` / `[SerializeField]` 引用；不要写 BuildUI 式的 `new GameObject` / `AddComponent` / `Instantiate` 拼装子树（`[Child]` 解析依赖 prefab 里已存在的层级）。prefab 保存位置默认与 `UISettings` 资产同目录，生成 UI 时先向用户确认。
+- **UI 子对象必须来自 prefab，由助手直接编辑落地**：层级与子对象由助手直接编辑 prefab 文件补齐，脚本用 `[Child]` / `[SerializeField]` 引用；不要写 BuildUI 式的 `new GameObject` / `AddComponent` / `Instantiate` 拼装子树（`[Child]` 解析依赖 prefab 里已存在的层级），也不要在代码里修正静态排布（`sizeDelta` / `anchorMin/Max` / `offsetMin/Max`）。不要让用户手动搭建或调整 prefab。prefab 保存位置默认与 `UISettings` 资产同目录，生成 UI 时先向用户确认保存目录（不是让用户搭建 UI）。注意 `[Child]` 无参只以自身 transform 为起点取组件，按字段名找同名子物体要用 `[Child(true)]`；`[Child("path", true)]` 的 bool 是 `includeParent`（仅对数组/`List<>` 生效），两者含义不同。
 - **`UISettings` 必须绑定且 `InitRoots` 必须调用一次**：框架内没有 `InitRoots` 的调用点，业务侧要在启动路径上完成 `BindValue(uiSettingsAsset)` 与 `InitRoots(screen, overlay, popup)`（**三参**、返回 `UISettings`；遮罩取 `popup.GetChild(0)`，没有 `mask` 参数），否则 `_viewRoot` 为空、`Show<T>()` / `uiSettings.CreateView<T>()` 直接失败。
 - **`UIType.Toast` 的视图必须实现 `IToast`**（`SetMessage` / `MoveUp` 均返回 `IToast` 供链式调用），否则 `UISettings.ShowToast` 直接返回、界面不显示。
 - `Interactable(false)` 会往遮罩计数里加入当前名字，记得在对应路径成对调用 `Interactable(true)`。
